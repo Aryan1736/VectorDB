@@ -1,5 +1,9 @@
-# Stage 1: Build C++17 server
-FROM gcc:13-bookworm AS builder
+# Stage 1: Build C++17 server on matching Debian Bookworm base
+FROM debian:bookworm-slim AS builder
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    g++ \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
@@ -9,7 +13,7 @@ COPY src/ ./src/
 
 RUN g++ -std=c++17 -O2 -pthread -Iinclude main.cpp src/*.cpp -lpthread -o vectordb
 
-# Stage 2: Minimal runtime image (Demo Mode only, no Ollama)
+# Stage 2: Minimal runtime image (matching Debian Bookworm libstdc++)
 FROM debian:bookworm-slim
 
 WORKDIR /app
