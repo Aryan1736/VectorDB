@@ -12,10 +12,11 @@ private:
     VectorDB db;
     RAGEngine rag;
     OllamaClient ollama;
+    bool demoMode;
 
 public:
 
-    Server();
+    explicit Server(bool demo = false);
 
     void start(
         int port = 8080

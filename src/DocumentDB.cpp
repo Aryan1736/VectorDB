@@ -28,11 +28,8 @@ int DocumentDB::insert(
     DocItem doc;
 
     doc.id = nextId++;
-
     doc.title = title;
-
     doc.text = text;
-
     doc.emb = emb;
 
     store[doc.id] = doc;
@@ -45,7 +42,6 @@ int DocumentDB::insert(
     vi.emb = emb;
 
     brute.insert(vi);
-
     hnsw.insert(vi);
 
     return doc.id;
@@ -59,17 +55,24 @@ bool DocumentDB::remove(int id)
         return false;
 
     store.erase(id);
-
     hnsw.remove(id);
-
     brute.remove(id);
 
     return true;
 }
 
-std::vector<
-    std::pair<float, DocItem>
->
+void DocumentDB::clear()
+{
+    std::lock_guard<std::mutex> lk(mu);
+
+    store.clear();
+    hnsw = HNSW(getDistFn("cosine"));
+    brute = BruteForce();
+    nextId = 1;
+    dims = 0;
+}
+
+std::vector<std::pair<float, DocItem>>
 DocumentDB::search(
     const std::vector<float>& query,
     int k,
@@ -78,27 +81,25 @@ DocumentDB::search(
 {
     std::lock_guard<std::mutex> lk(mu);
 
-    auto raw =
-        hnsw.knn(
-            query,
-            k,
-            50
-        );
+    if(store.empty() || query.empty() || k <= 0)
+        return {};
 
-    std::vector<
-        std::pair<float, DocItem>
-    > result;
+    if(dims > 0 && (int)query.size() != dims)
+        return {};
 
-    for(auto& [dist,id] : raw)
+    auto raw = hnsw.knn(query, k, 50);
+
+    std::vector<std::pair<float, DocItem>> result;
+
+    for(auto& [dist, id] : raw)
     {
+        if(dist > maxDist)
+            continue;
+
         if(!store.count(id))
             continue;
 
-        result.push_back(
-        {
-            dist,
-            store[id]
-        });
+        result.push_back({dist, store[id]});
     }
 
     return result;
@@ -110,8 +111,7 @@ DocumentDB::all()
     std::lock_guard<std::mutex> lk(mu);
 
     std::vector<DocItem> result;
-
-    for(auto& [id,doc] : store)
+    for(auto& [id, doc] : store)
     {
         result.push_back(doc);
     }

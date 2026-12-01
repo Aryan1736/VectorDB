@@ -1,5 +1,7 @@
 #include "VectorDB.hpp"
 
+#include <unordered_set>
+
 VectorDB::VectorDB(int d)
     :
     tree(d),
@@ -61,6 +63,17 @@ bool VectorDB::remove(int id)
     tree.rebuild(remaining);
 
     return true;
+}
+
+void VectorDB::clear()
+{
+    std::lock_guard<std::mutex> lk(mu);
+
+    store.clear();
+    brute = BruteForce();
+    tree.rebuild({});
+    hnsw = HNSW(getDistFn("cosine"));
+    nextId = 1;
 }
 
 VectorDB::SearchResult
@@ -155,8 +168,8 @@ VectorDB::benchmark(
 {
     std::lock_guard<std::mutex> lk(mu);
 
-    if(k <= 0 || (int)query.size() != dims)
-        return {0, 0, 0, (int)store.size()};
+    if(k <= 0 || (int)query.size() != dims || store.empty())
+        return {0, 0, 0, (int)store.size(), k, 0, 0, 0.0, 0.0, metric, {}, {}, {}};
 
     auto distFn =
         getDistFn(metric);
@@ -180,15 +193,15 @@ VectorDB::benchmark(
                 .count();
         };
 
+    std::vector<std::pair<float,int>> bruteRaw;
+    std::vector<std::pair<float,int>> kdRaw;
+    std::vector<std::pair<float,int>> hnswRaw;
+
     long long bruteUs =
         timeFn(
             [&]()
             {
-                brute.knn(
-                    query,
-                    k,
-                    distFn
-                );
+                bruteRaw = brute.knn(query, k, distFn);
             }
         );
 
@@ -196,11 +209,7 @@ VectorDB::benchmark(
         timeFn(
             [&]()
             {
-                tree.knn(
-                    query,
-                    k,
-                    distFn
-                );
+                kdRaw = tree.knn(query, k, distFn);
             }
         );
 
@@ -208,20 +217,60 @@ VectorDB::benchmark(
         timeFn(
             [&]()
             {
-                hnsw.knn(
-                    query,
-                    k,
-                    50
-                );
+                hnswRaw = hnsw.knn(query, k, 50);
             }
         );
+
+    auto toHits = [&](const std::vector<std::pair<float,int>>& raw)
+    {
+        std::vector<Hit> hits;
+        for(const auto& [dist, id] : raw)
+        {
+            auto it = store.find(id);
+            if(it == store.end())
+                continue;
+            hits.push_back({it->second.id, it->second.metadata, it->second.category, it->second.emb, dist});
+        }
+        return hits;
+    };
+
+    auto bruteHits = toHits(bruteRaw);
+    auto kdHits = toHits(kdRaw);
+    auto hnswHits = toHits(hnswRaw);
+
+    std::unordered_set<int> bruteIds;
+    for(const auto& h : bruteHits)
+        bruteIds.insert(h.id);
+
+    int kdOverlap = 0;
+    for(const auto& h : kdHits)
+        if(bruteIds.count(h.id))
+            kdOverlap++;
+
+    int hnswOverlap = 0;
+    for(const auto& h : hnswHits)
+        if(bruteIds.count(h.id))
+            hnswOverlap++;
+
+    double denom = bruteHits.empty() ? 1.0 : (double)bruteHits.size();
+    double kdRecall = (double)kdOverlap / denom;
+    double hnswRecall = (double)hnswOverlap / denom;
 
     return
     {
         bruteUs,
         kdUs,
         hnswUs,
-        (int)store.size()
+        (int)store.size(),
+        (int)bruteHits.size(),
+        kdOverlap,
+        hnswOverlap,
+        kdRecall,
+        hnswRecall,
+        metric,
+        std::move(bruteHits),
+        std::move(kdHits),
+        std::move(hnswHits)
     };
 }
 

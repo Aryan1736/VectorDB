@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: vectorlab-demo
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: VECTORDB_MODE
+        value: demo

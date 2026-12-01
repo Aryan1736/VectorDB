@@ -35,7 +35,16 @@ public:
         int p = 11434
     );
 
+    struct StatusInfo
+    {
+        bool available = false;
+        bool hasEmbedModel = false;
+        bool hasGenModel = false;
+    };
+
     bool isAvailable();
+
+    StatusInfo getStatus();
 
     std::vector<float> embed(
         const std::string& text

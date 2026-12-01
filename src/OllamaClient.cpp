@@ -100,6 +100,13 @@ OllamaClient::parseResponse(
 
 bool OllamaClient::isAvailable()
 {
+    return getStatus().available;
+}
+
+OllamaClient::StatusInfo OllamaClient::getStatus()
+{
+    StatusInfo info;
+
     httplib::Client cli(
         host,
         port
@@ -113,10 +120,16 @@ bool OllamaClient::isAvailable()
     auto res =
         cli.Get("/api/tags");
 
-    return
-        res
-        &&
-        res->status == 200;
+    if(!res || res->status != 200)
+        return info;
+
+    info.available = true;
+    info.hasEmbedModel =
+        res->body.find("\"" + embedModel) != std::string::npos;
+    info.hasGenModel =
+        res->body.find("\"" + genModel) != std::string::npos;
+
+    return info;
 }
 
 std::vector<float>

@@ -7,6 +7,14 @@
 #include <sstream>
 #include <fstream>
 #include <algorithm>
+#include <csignal>
+
+static httplib::Server* g_svr = nullptr;
+static void handleSignal(int)
+{
+    if(g_svr)
+        g_svr->stop();
+}
 
 static void cors(
     httplib::Response& res
@@ -162,11 +170,16 @@ static int wordCount(
     return count;
 }
 
-Server::Server()
+Server::Server(bool demo)
     :
-    db(16)
+    db(16),
+    demoMode(demo)
 {
     loadDemoData(db);
+    if(demoMode)
+    {
+        rag.loadDemoCorpus();
+    }
 }
 
 void Server::start(
@@ -174,6 +187,9 @@ void Server::start(
 )
 {
     httplib::Server svr;
+    g_svr = &svr;
+    std::signal(SIGINT, handleSignal);
+    std::signal(SIGTERM, handleSignal);
 
     svr.Options(
         ".*",
@@ -221,6 +237,22 @@ void Server::start(
         }
     );
 
+        // ==========================
+    // GET /health
+    // ==========================
+    svr.Get(
+        "/health",
+        [&](const httplib::Request&,
+            httplib::Response& res)
+        {
+            cors(res);
+            res.set_content(
+                std::string("{\"status\":\"ok\",\"mode\":\"") + (demoMode ? "demo" : "full") + "\"}",
+                "application/json"
+            );
+        }
+    );
+
     // ==========================
     // GET /status
     // ==========================
@@ -232,28 +264,24 @@ void Server::start(
         {
             cors(res);
 
-            bool online =
-                ollama.isAvailable();
+            OllamaClient::StatusInfo st;
+            if(!demoMode)
+                st = ollama.getStatus();
 
             std::ostringstream ss;
 
             ss
                 << "{"
-                << "\"ollama\":"
-                << (online ? "\"online\"" : "\"offline\"")
-                << ","
-                << "\"ollamaAvailable\":"
-                << (online ? "true" : "false")
-                << ","
-                << "\"embedModel\":\"nomic-embed-text\""
-                << ","
-                << "\"genModel\":\"llama3.2\""
-                << ","
-                << "\"docDims\":"
-                << rag.documentDims()
-                << ","
-                << "\"docCount\":"
-                << rag.documentCount()
+                << "\"mode\":\"" << (demoMode ? "demo" : "full") << "\","
+                << "\"demoMode\":" << (demoMode ? "true" : "false") << ","
+                << "\"ollama\":" << (st.available ? "\"online\"" : "\"offline\"") << ","
+                << "\"ollamaAvailable\":" << (st.available ? "true" : "false") << ","
+                << "\"embedModel\":\"" << ollama.embedModel << "\","
+                << "\"embedModelAvailable\":" << (st.hasEmbedModel ? "true" : "false") << ","
+                << "\"genModel\":\"" << ollama.genModel << "\","
+                << "\"genModelAvailable\":" << (st.hasGenModel ? "true" : "false") << ","
+                << "\"docDims\":" << rag.documentDims() << ","
+                << "\"docCount\":" << rag.documentCount()
                 << "}";
 
             res.set_content(
@@ -351,6 +379,16 @@ void Server::start(
         {
             cors(res);
 
+            if(demoMode && db.size() >= 250)
+            {
+                res.status = 429;
+                res.set_content(
+                    "{\"error\":\"Demo vector limit (250) reached. Use RESET DEMO to restore the initial dataset.\"}",
+                    "application/json"
+                );
+                return;
+            }
+
             std::string metadata =
                 extractStr(
                     req.body,
@@ -425,6 +463,16 @@ void Server::start(
                 std::stoi(
                     req.matches[1]
                 );
+
+            if(demoMode && id <= 120)
+            {
+                res.status = 403;
+                res.set_content(
+                    "{\"error\":\"Original curated demo vectors cannot be deleted in Demo Mode.\"}",
+                    "application/json"
+                );
+                return;
+            }
 
             bool ok =
                 db.remove(id);
@@ -672,30 +720,45 @@ void Server::start(
                     metric
                 );
 
+            auto hitsJson = [&](const std::vector<VectorDB::Hit>& hits)
+            {
+                std::ostringstream hs;
+                hs << "[";
+                for(size_t i = 0; i < hits.size(); i++)
+                {
+                    if(i) hs << ",";
+                    hs << "{"
+                       << "\"id\":" << hits[i].id << ","
+                       << "\"metadata\":\"" << jsonEscape(hits[i].metadata) << "\","
+                       << "\"category\":\"" << jsonEscape(hits[i].category) << "\","
+                       << "\"distance\":" << hits[i].dist
+                       << "}";
+                }
+                hs << "]";
+                return hs.str();
+            };
+
             std::ostringstream ss;
 
             ss
                 << "{"
-                << "\"items\":"
-                << out.count
-                << ","
-                << "\"bruteforce_us\":"
-                << out.bruteUs
-                << ","
-                << "\"bruteforceUs\":"
-                << out.bruteUs
-                << ","
-                << "\"kdtree_us\":"
-                << out.kdUs
-                << ","
-                << "\"kdtreeUs\":"
-                << out.kdUs
-                << ","
-                << "\"hnsw_us\":"
-                << out.hnswUs
-                << ","
-                << "\"hnswUs\":"
-                << out.hnswUs
+                << "\"items\":" << out.count << ","
+                << "\"k\":" << out.k << ","
+                << "\"metric\":\"" << jsonEscape(out.metric) << "\","
+                << "\"hnswMetric\":\"cosine\","
+                << "\"bruteforce_us\":" << out.bruteUs << ","
+                << "\"bruteforceUs\":" << out.bruteUs << ","
+                << "\"kdtree_us\":" << out.kdUs << ","
+                << "\"kdtreeUs\":" << out.kdUs << ","
+                << "\"hnsw_us\":" << out.hnswUs << ","
+                << "\"hnswUs\":" << out.hnswUs << ","
+                << "\"kdOverlap\":" << out.kdOverlap << ","
+                << "\"hnswOverlap\":" << out.hnswOverlap << ","
+                << "\"kdRecall\":" << out.kdRecall << ","
+                << "\"hnswRecall\":" << out.hnswRecall << ","
+                << "\"bruteforceHits\":" << hitsJson(out.bruteHits) << ","
+                << "\"kdtreeHits\":" << hitsJson(out.kdHits) << ","
+                << "\"hnswHits\":" << hitsJson(out.hnswHits)
                 << "}";
 
             res.set_content(
@@ -757,6 +820,58 @@ void Server::start(
         }
     );
 
+        // ==========================
+    // GET /demo/presets
+    // ==========================
+    svr.Get(
+        "/demo/presets",
+        [&](const httplib::Request&,
+            httplib::Response& res)
+        {
+            cors(res);
+            const auto& presets = getDemoPresets();
+            std::ostringstream ss;
+            ss << "[";
+            for(size_t i = 0; i < presets.size(); i++)
+            {
+                if(i) ss << ",";
+                ss << "{"
+                   << "\"query\":\"" << jsonEscape(presets[i].query) << "\","
+                   << "\"category\":\"" << jsonEscape(presets[i].category) << "\","
+                   << "\"kind\":\"" << jsonEscape(presets[i].kind) << "\","
+                   << "\"embedding\":" << vecJson(presets[i].emb)
+                   << "}";
+            }
+            ss << "]";
+            res.set_content(ss.str(), "application/json");
+        }
+    );
+
+    // ==========================
+    // POST /demo/reset
+    // ==========================
+    svr.Post(
+        "/demo/reset",
+        [&](const httplib::Request&,
+            httplib::Response& res)
+        {
+            cors(res);
+            db.clear();
+            loadDemoData(db);
+            if(demoMode)
+            {
+                rag.loadDemoCorpus();
+            }
+            std::ostringstream ss;
+            ss << "{"
+               << "\"status\":\"ok\","
+               << "\"vectors\":" << db.size() << ","
+               << "\"documents\":" << rag.documentCount()
+               << "}";
+            res.set_content(ss.str(), "application/json");
+        }
+    );
+
     // ==========================
     // POST /doc/insert
     // ==========================
@@ -771,6 +886,16 @@ void Server::start(
                 << "\n";
 
             cors(res);
+
+            if(demoMode)
+            {
+                res.status = 403;
+                res.set_content(
+                    "{\"error\":\"Document embedding via Ollama is disabled in Demo Mode. Use Full Mode with Ollama for custom document ingestion.\"}",
+                    "application/json"
+                );
+                return;
+            }
 
             std::string title =
                 extractStr(
@@ -895,6 +1020,16 @@ void Server::start(
         {
             cors(res);
 
+            if(demoMode)
+            {
+                res.status = 403;
+                res.set_content(
+                    "{\"error\":\"Sample documents cannot be deleted in Demo Mode.\"}",
+                    "application/json"
+                );
+                return;
+            }
+
             int id =
                 std::stoi(
                     req.matches[1]
@@ -951,15 +1086,26 @@ void Server::start(
                     3
                 );
 
-            auto docs =
-                rag.retrieve(
-                    question,
-                    k
-                );
+            std::vector<std::pair<float, DocItem>> docs;
+            bool presetSupported = true;
+            if(demoMode)
+            {
+                auto emb = findPresetEmbedding(question, "doc");
+                if(emb.empty())
+                    emb = findPresetEmbedding(question);
+                if(emb.empty())
+                    presetSupported = false;
+                else
+                    docs = rag.retrieveByEmbedding(emb, k);
+            }
+            else
+            {
+                docs = rag.retrieveWithScores(question, k);
+            }
 
             std::ostringstream ss;
 
-            ss << "{\"contexts\":[";
+            ss << "{\"demoMode\":" << (demoMode ? "true" : "false") << ",\"supported\":" << (presetSupported ? "true" : "false") << ",\"contexts\":[";
 
             for(size_t i = 0; i < docs.size(); i++)
             {
@@ -968,16 +1114,10 @@ void Server::start(
 
                 ss
                     << "{"
-                    << "\"id\":"
-                    << docs[i].id
-                    << ","
-                    << "\"title\":\""
-                    << jsonEscape(docs[i].title)
-                    << "\","
-                    << "\"text\":\""
-                    << jsonEscape(docs[i].text)
-                    << "\","
-                    << "\"distance\":0"
+                    << "\"id\":" << docs[i].second.id << ","
+                    << "\"title\":\"" << jsonEscape(docs[i].second.title) << "\","
+                    << "\"text\":\"" << jsonEscape(docs[i].second.text) << "\","
+                    << "\"distance\":" << docs[i].first
                     << "}";
             }
 
@@ -1025,45 +1165,30 @@ void Server::start(
                     3
                 );
 
-            std::string answer =
-                rag.ask(
-                    question,
-                    k
-                );
+            auto askRes = demoMode
+                ? rag.askDemo(question, k)
+                : rag.askWithContexts(question, k);
 
             std::ostringstream ss;
 
             ss
                 << "{"
-                << "\"answer\":\""
-                << jsonEscape(answer)
-                << "\","
-                << "\"model\":\"local llm\","
+                << "\"demoMode\":" << (demoMode ? "true" : "false") << ","
+                << "\"answer\":\"" << jsonEscape(askRes.answer) << "\","
+                << "\"model\":\"" << (demoMode ? "demo-retrieval-only" : "local llm") << "\","
                 << "\"contexts\":[";
 
-            auto docs =
-                rag.retrieve(
-                    question,
-                    k
-                );
-
-            for(size_t i = 0; i < docs.size(); i++)
+            for(size_t i = 0; i < askRes.contexts.size(); i++)
             {
                 if(i)
                     ss << ",";
 
                 ss
                     << "{"
-                    << "\"id\":"
-                    << docs[i].id
-                    << ","
-                    << "\"title\":\""
-                    << jsonEscape(docs[i].title)
-                    << "\","
-                    << "\"text\":\""
-                    << jsonEscape(docs[i].text)
-                    << "\","
-                    << "\"distance\":0"
+                    << "\"id\":" << askRes.contexts[i].second.id << ","
+                    << "\"title\":\"" << jsonEscape(askRes.contexts[i].second.title) << "\","
+                    << "\"text\":\"" << jsonEscape(askRes.contexts[i].second.text) << "\","
+                    << "\"distance\":" << askRes.contexts[i].first
                     << "}";
             }
 
@@ -1088,5 +1213,6 @@ void Server::start(
         "0.0.0.0",
         port
     );
+    g_svr = nullptr;
 }
 

@@ -51,10 +51,12 @@ public:
     search(
         const std::vector<float>& query,
         int k,
-        float maxDist = 0.7f
+        float maxDist = 0.50f
     );
 
     bool remove(int id);
+
+    void clear();
 
     std::vector<DocItem> all();
 

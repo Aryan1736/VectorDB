@@ -10,6 +10,7 @@
 #include <mutex>
 #include <chrono>
 #include <string>
+#include <vector>
 
 class VectorDB
 {
@@ -38,6 +39,15 @@ public:
         long long kdUs;
         long long hnswUs;
         int count;
+        int k;
+        int kdOverlap;
+        int hnswOverlap;
+        double kdRecall;
+        double hnswRecall;
+        std::string metric;
+        std::vector<Hit> bruteHits;
+        std::vector<Hit> kdHits;
+        std::vector<Hit> hnswHits;
     };
 
 private:
@@ -65,6 +75,8 @@ public:
     );
 
     bool remove(int id);
+
+    void clear();
 
     SearchResult search(
         const std::vector<float>& query,

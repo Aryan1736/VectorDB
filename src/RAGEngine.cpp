@@ -1,6 +1,7 @@
 #include "RAGEngine.hpp"
 
 #include "Chunker.hpp"
+#include "DemoData.hpp"
 
 #include <sstream>
 
@@ -50,20 +51,53 @@ int RAGEngine::addDocument(
     return inserted;
 }
 
+std::vector<std::pair<float, DocItem>>
+RAGEngine::retrieveWithScores(
+    const std::string& question,
+    int k
+)
+{
+    if(db.size() == 0)
+        return {};
+
+    auto qEmb =
+        ollama.embed(
+            question
+        );
+
+    if(qEmb.empty())
+        return {};
+
+    return db.search(
+        qEmb,
+        k
+    );
+}
+
+std::vector<std::pair<float, DocItem>>
+RAGEngine::retrieveByEmbedding(
+    const std::vector<float>& qEmb,
+    int k
+)
+{
+    if(db.size() == 0 || qEmb.empty())
+        return {};
+
+    return db.search(
+        qEmb,
+        k
+    );
+}
+
 std::vector<DocItem>
 RAGEngine::retrieve(
     const std::string& question,
     int k
 )
 {
-    auto qEmb =
-        ollama.embed(
-            question
-        );
-
     auto results =
-        db.search(
-            qEmb,
+        retrieveWithScores(
+            question,
             k
         );
 
@@ -77,29 +111,46 @@ RAGEngine::retrieve(
     return docs;
 }
 
-std::string
-RAGEngine::ask(
+RAGEngine::AskResult
+RAGEngine::askWithContexts(
     const std::string& question,
     int k
 )
 {
-    auto docs =
-        retrieve(
+    auto results =
+        retrieveWithScores(
             question,
             k
         );
 
+    if(results.empty())
+    {
+        return
+        {
+            "I couldn't find relevant information in the indexed documents to answer this question. Try uploading a document containing the information you're looking for.",
+            {}
+        };
+    }
+
     std::stringstream prompt;
 
     prompt
-        << "Answer the question using the provided context.\n\n";
+        << "You are a strict document-grounded assistant. Answer the question using ONLY the provided context below.\n"
+        << "Rules:\n"
+        << "- Use ONLY facts explicitly stated in the Context. Do NOT use any pretrained or external knowledge.\n"
+        << "- Do NOT guess, assume, or extrapolate beyond what is written in the Context.\n"
+        << "- You may summarize, explain, compare, and synthesize information across the provided context chunks.\n"
+        << "- If the provided Context does not contain enough information to answer the question, respond with: \"I couldn't find relevant information in the indexed documents to answer this question.\"\n\n";
 
     prompt
         << "Context:\n";
 
-    for(auto& doc : docs)
+    for(size_t i = 0; i < results.size(); i++)
     {
+        const auto& doc = results[i].second;
         prompt
+            << "[" << (i + 1) << "] "
+            << doc.title << ":\n"
             << doc.text
             << "\n\n";
     }
@@ -109,9 +160,71 @@ RAGEngine::ask(
         << question
         << "\n\nAnswer:";
 
-    return ollama.generate(
-        prompt.str()
-    );
+    return
+    {
+        ollama.generate(prompt.str()),
+        std::move(results)
+    };
+}
+
+RAGEngine::AskResult
+RAGEngine::askDemo(
+    const std::string& question,
+    int k
+)
+{
+    auto emb = findPresetEmbedding(question, "doc");
+    if(emb.empty())
+        emb = findPresetEmbedding(question);
+
+    if(emb.empty())
+    {
+        return
+        {
+            "Demo Mode uses precomputed embeddings. Please select a supported preset document query to explore retrieval.",
+            {}
+        };
+    }
+
+    auto results = retrieveByEmbedding(emb, k);
+
+    if(results.empty())
+    {
+        return
+        {
+            "No relevant chunks were retrieved from the sample document corpus. Try resetting the demo corpus.",
+            {}
+        };
+    }
+
+    return
+    {
+        "AI generation is disabled in the public demo. Retrieval is running using precomputed embeddings.",
+        std::move(results)
+    };
+}
+
+std::string
+RAGEngine::ask(
+    const std::string& question,
+    int k
+)
+{
+    return askWithContexts(
+        question,
+        k
+    ).answer;
+}
+
+void RAGEngine::loadDemoCorpus()
+{
+    db.clear();
+    loadDemoDocuments(db);
+}
+
+void RAGEngine::clearDocuments()
+{
+    db.clear();
 }
 
 std::vector<DocItem>

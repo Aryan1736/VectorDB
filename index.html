@@ -1,8 +1,8 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>VectorLab - HNSW + RAG</title>
+<title>VectorLab</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -15,6 +15,8 @@
   --math:   #d7a2ff;
   --food:   #f2c078;
   --sports: #69f0ae;
+  --science:#f472b6;
+  --tech:   #38bdf8;
   --accent: #7dd3fc;
   --accent2:#f2c078;
   --text:   #d8e2ea;
@@ -170,16 +172,45 @@ button {
   .left-panel, .right-panel { width: 100%; border: 0; border-bottom: 1px solid var(--border); }
   .center-panel { min-height: 420px; }
 }
+.mode-pill { font-size: 10px; padding: 6px 9px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--accent); line-height: 1.4; }
+.mode-pill.demo { border-color: rgba(242,192,120,.35); color: var(--accent2); }
+.mode-pill.full { border-color: rgba(166,227,161,.35); color: var(--green); }
+.hint { font-size: 10px; color: var(--muted); line-height: 1.45; }
+.hint.warn { color: var(--accent2); }
+.btn-row { display: flex; gap: 6px; }
+.btn-row button { flex: 1; padding: 7px 8px; font-size: 11px; }
+.bench-meta { font-size: 10px; color: var(--muted); line-height: 1.5; margin-top: 4px; }
+.bench-cmp { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.bench-cmp-card { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px; font-size: 10px; line-height: 1.5; }
+.mode-box { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.mode-switch { display: flex; gap: 5px; }
+.mode-btn { flex: 1; padding: 6px 8px; border-radius: 5px; border: 1px solid var(--border); background: var(--panel); color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .8px; cursor: pointer; text-align: center; }
+.mode-btn.on-demo { border-color: var(--accent2); color: var(--accent2); background: rgba(242,192,120,.12); }
+.mode-btn.on-full { border-color: var(--green); color: var(--green); background: rgba(166,227,161,.12); }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(4,6,10,.78); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 300; }
+.modal-backdrop.open { display: flex; }
+.modal-card { width: 100%; max-width: 760px; max-height: 90vh; overflow-y: auto; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 20px 22px; box-shadow: 0 20px 50px rgba(0,0,0,.55); display: flex; flex-direction: column; gap: 14px; }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+.modal-head h2 { font-size: 15px; color: var(--text); font-weight: 600; }
+.modal-close { width: auto; padding: 6px 12px; font-size: 11px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 5px; }
+.modal-close:hover { border-color: var(--accent); }
+.modal-callout { background: rgba(242,192,120,.08); border: 1px solid rgba(242,192,120,.32); border-radius: 7px; padding: 10px 12px; font-size: 11px; line-height: 1.6; color: var(--accent2); }
+.step-block { background: var(--panel); border: 1px solid var(--border); border-radius: 7px; padding: 11px 13px; display: flex; flex-direction: column; gap: 6px; }
+.step-title { font-size: 11px; font-weight: 600; color: var(--accent); letter-spacing: .5px; }
+.step-desc { font-size: 11px; color: var(--muted); line-height: 1.55; }
+.step-desc a { color: var(--cs); text-decoration: none; }
+.step-desc a:hover { text-decoration: underline; }
+.code-wrap { position: relative; background: var(--bg); border: 1px solid var(--border); border-radius: 5px; padding: 8px 58px 8px 10px; font-size: 11px; color: var(--text); overflow-x: auto; white-space: pre; line-height: 1.5; }
+.copy-btn { position: absolute; top: 6px; right: 6px; width: auto; padding: 3px 8px; font-size: 9px; background: var(--card); color: var(--muted); border: 1px solid var(--border); border-radius: 4px; }
+.copy-btn:hover { color: var(--text); border-color: var(--accent); }
+.checklist { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 5px 12px; font-size: 11px; color: var(--text); }
+.checklist li::before { content: '[ ] '; color: var(--green); }
 </style>
 </head>
 <body>
 
 <header>
   <h1>VectorLab</h1>
-  <span class="badge hl">HNSW</span>
-  <span class="badge">KD-TREE</span>
-  <span class="badge">BRUTE FORCE</span>
-  <span class="badge" id="ollamaBadge">OLLAMA...</span>
   <span id="statsLabel">loading...</span>
 </header>
 
@@ -187,13 +218,27 @@ button {
 
   <!--  LEFT PANEL  -->
   <div class="left-panel">
+        <div class="mode-box">
+      <div class="mode-switch">
+        <button type="button" id="btnModeDemo" class="mode-btn" onclick="onModeClick('demo')">DEMO</button>
+        <button type="button" id="btnModeFull" class="mode-btn" onclick="onModeClick('full')">FULL AI</button>
+      </div>
+      <div id="modeBanner" class="hint">Detecting backend mode...</div>
+    </div>
+
     <div>
-      <div class="sec">Query (Demo Vectors)</div>
+      <div class="sec">Preset Query (Precomputed 16D)</div>
       <div style="display:flex;flex-direction:column;gap:6px">
-        <input type="text" id="qInput" placeholder="binary tree, sushi, basketball..." />
+        <select id="presetSelect" onchange="onPresetSelect()">
+          <option value="">-- Select a preset query --</option>
+        </select>
+        <input type="text" id="qInput" list="presetList" placeholder="Select or type preset query..." />
+        <datalist id="presetList"></datalist>
+        <div id="queryHint" class="hint">Select a preset query to search with its precomputed 16D embedding.</div>
         <button class="btn-p" onclick="runSearch()">SEARCH</button>
       </div>
     </div>
+
     <div>
       <div class="sec">Algorithm</div>
       <div class="algo-row">
@@ -202,6 +247,7 @@ button {
         <div class="algo-btn"   data-algo="bruteforce" onclick="setAlgo(this)">BRUTE</div>
       </div>
     </div>
+
     <div>
       <div class="sec">Distance Metric</div>
       <select id="metric">
@@ -210,37 +256,56 @@ button {
         <option value="manhattan">Manhattan Distance</option>
       </select>
     </div>
+
     <div>
       <div class="sec">Top-K: <span id="kLabel">5</span></div>
       <input type="range" id="kSlider" min="1" max="10" value="5"
              oninput="document.getElementById('kLabel').textContent=this.value">
     </div>
+
     <div>
       <div class="sec">Category Legend</div>
       <div class="legend">
-        <div class="leg-row"><div class="dot" style="background:var(--cs);box-shadow:0 0 5px var(--cs)"></div>CS / Algorithms</div>
+        <div class="leg-row"><div class="dot" style="background:var(--cs);box-shadow:0 0 5px var(--cs)"></div>CS &amp; Algorithms</div>
         <div class="leg-row"><div class="dot" style="background:var(--math);box-shadow:0 0 5px var(--math)"></div>Mathematics</div>
-        <div class="leg-row"><div class="dot" style="background:var(--food);box-shadow:0 0 5px var(--food)"></div>Food &amp; Cooking</div>
-        <div class="leg-row"><div class="dot" style="background:var(--sports);box-shadow:0 0 5px var(--sports)"></div>Sports &amp; Games</div>
+        <div class="leg-row"><div class="dot" style="background:var(--food);box-shadow:0 0 5px var(--food)"></div>Food &amp; Cuisine</div>
+        <div class="leg-row"><div class="dot" style="background:var(--sports);box-shadow:0 0 5px var(--sports)"></div>Sports</div>
+        <div class="leg-row"><div class="dot" style="background:var(--science);box-shadow:0 0 5px var(--science)"></div>Science</div>
+        <div class="leg-row"><div class="dot" style="background:var(--tech);box-shadow:0 0 5px var(--tech)"></div>Technology</div>
         <div class="leg-row"><div class="dot" style="background:var(--green);box-shadow:0 0 5px var(--green)"></div>Documents (RAG)</div>
       </div>
     </div>
+
     <div>
-      <div class="sec">Insert Demo Vector</div>
+      <div class="sec">Custom Vector Playground (16D)</div>
       <div style="display:flex;flex-direction:column;gap:6px">
-        <input type="text" id="addMeta" placeholder="Description..." />
+        <input type="text" id="customVecInput" placeholder="16 comma-separated floats..." />
+        <div class="btn-row">
+          <button class="btn-s" onclick="generateRandomVec()">RANDOM 16D</button>
+          <button class="btn-s" onclick="searchCustomVec()">SEARCH VEC</button>
+        </div>
+        <input type="text" id="addMeta" placeholder="Description for insert..." />
         <select id="addCat">
-          <option value="cs">CS / Algorithms</option>
+          <option value="cs">CS &amp; Algorithms</option>
           <option value="math">Mathematics</option>
-          <option value="food">Food &amp; Cooking</option>
-          <option value="sports">Sports &amp; Games</option>
+          <option value="food">Food &amp; Cuisine</option>
+          <option value="sports">Sports</option>
+          <option value="science">Science</option>
+          <option value="tech">Technology</option>
         </select>
-        <button class="btn-s" onclick="addVector()">+ INSERT</button>
+        <button class="btn-s" onclick="addVector()">+ INSERT VECTOR</button>
       </div>
     </div>
+
     <div>
-      <div class="sec">Benchmark</div>
-      <button class="btn-s" onclick="runBenchmark()">> COMPARE ALL ALGOS</button>
+      <div class="sec">Benchmark &amp; Demo Controls</div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <button class="btn-s" onclick="runBenchmark()">&gt; COMPARE ALL ALGOS</button>
+        <div class="btn-row">
+          <button class="btn-s" onclick="resetDemo()">LOAD DEMO DATA</button>
+          <button class="btn-s" onclick="resetDemo()">RESET DEMO</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -310,24 +375,28 @@ button {
     <!-- TAB: ASK AI (RAG) -->
     <div class="tab-content" id="tab-rag">
       <div>
-        <div class="sec">Ask a Question</div>
+        <div id="ragModeNotice" class="hint" style="margin-bottom:8px"></div>
+        <div class="sec">Ask / Retrieve</div>
         <div style="display:flex;flex-direction:column;gap:8px">
-          <textarea id="ragQuestion" rows="3" placeholder="What is dynamic programming?&#10;Explain the main idea of HNSW.&#10;How does the recipe differ from..."></textarea>
+          <select id="docPresetSelect" onchange="onDocPresetSelect()">
+            <option value="">-- Select a preset document query --</option>
+          </select>
+          <textarea id="ragQuestion" rows="3" placeholder="Select a preset query above (or ask freely in Full Mode with Ollama)..."></textarea>
           <div style="display:flex;gap:6px">
             <select id="ragK" style="width:auto;flex-shrink:0">
               <option value="2">Top 2</option>
               <option value="3" selected>Top 3</option>
               <option value="5">Top 5</option>
             </select>
-            <button class="btn-g" id="askBtn" onclick="askAI()" style="flex:1">AI ASK AI</button>
+            <button class="btn-g" id="askBtn" onclick="askAI()" style="flex:1">RETRIEVE / ASK</button>
           </div>
-          <div style="font-size:10px;color:var(--muted)">Uses your inserted documents as context. Answers come from the local LLM.</div>
+          <div id="ragSubHint" class="hint">Uses your indexed documents as context.</div>
         </div>
       </div>
       <div>
-        <div class="sec">Conversation</div>
+        <div class="sec">Retrieved Context &amp; Response</div>
         <div class="chat-history" id="chatHistory">
-          <div style="color:var(--muted);font-size:11px">Ask a question about your inserted documents...</div>
+          <div style="color:var(--muted);font-size:11px">Select a preset query or ask a question about indexed documents...</div>
         </div>
       </div>
     </div>
@@ -335,15 +404,86 @@ button {
   </div><!-- end right-panel -->
 </div><!-- end layout -->
 
+<div id="fullModeModal" class="modal-backdrop" onclick="if(event.target===this)closeFullModeModal()">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="fullModalTitle">
+    <div class="modal-head">
+      <h2 id="fullModalTitle">Run Full AI Mode Locally with Ollama</h2>
+      <button type="button" class="modal-close" onclick="closeFullModeModal()">Back to Demo</button>
+    </div>
+
+    <div class="modal-callout">
+      Full AI Mode runs locally on your computer using Ollama. The public demo cannot access Ollama installed on your computer or run the models on your behalf.
+    </div>
+
+    <div class="step-block">
+      <div class="step-title">Step 1 - Install Ollama</div>
+      <div class="step-desc">
+        Download and install Ollama from <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">https://ollama.com/download</a>.<br>
+        Windows &amp; macOS: run the official installer (or <code>brew install ollama</code> on macOS).<br>
+        Linux:
+      </div>
+      <div class="code-wrap">curl -fsSL https://ollama.com/install.sh | sh<button type="button" class="copy-btn" onclick="copyCode(this)">COPY</button></div>
+    </div>
+
+    <div class="step-block">
+      <div class="step-title">Step 2 - Download Required Models</div>
+      <div class="step-desc">
+        <code>nomic-embed-text</code> generates embeddings for documents and queries.<br>
+        <code>llama3.2</code> generates grounded natural-language answers using retrieved context.
+      </div>
+      <div class="code-wrap">ollama pull nomic-embed-text
+ollama pull llama3.2<button type="button" class="copy-btn" onclick="copyCode(this)">COPY</button></div>
+    </div>
+
+    <div class="step-block">
+      <div class="step-title">Step 3 - Clone the Repository</div>
+      <div class="code-wrap">git clone https://github.com/Aryan1736/VectorDB.git
+cd VectorDB<button type="button" class="copy-btn" onclick="copyCode(this)">COPY</button></div>
+    </div>
+
+    <div class="step-block">
+      <div class="step-title">Step 4 - Build VectorLab</div>
+      <div class="step-desc">Linux / macOS:</div>
+      <div class="code-wrap">g++ -std=c++17 -O2 -Iinclude main.cpp src/*.cpp -lpthread -o db<button type="button" class="copy-btn" onclick="copyCode(this)">COPY</button></div>
+      <div class="step-desc">Windows (MinGW / MSYS2 g++):</div>
+      <div class="code-wrap">g++ -std=c++17 -O2 -Iinclude main.cpp src/*.cpp -lws2_32 -o db.exe<button type="button" class="copy-btn" onclick="copyCode(this)">COPY</button></div>
+    </div>
+
+    <div class="step-block">
+      <div class="step-title">Step 5 - Run Full Mode</div>
+      <div class="step-desc">Start Ollama if not already running (<code>ollama serve</code>), then launch VectorLab in Full Mode and open <code>http://localhost:8080</code>.</div>
+      <div class="step-desc">Linux / macOS:</div>
+      <div class="code-wrap">./db --full<button type="button" class="copy-btn" onclick="copyCode(this)">COPY</button></div>
+      <div class="step-desc">Windows:</div>
+      <div class="code-wrap">.\db.exe --full<button type="button" class="copy-btn" onclick="copyCode(this)">COPY</button></div>
+    </div>
+
+    <div class="step-block">
+      <div class="step-title">Step 6 - Verify Full Mode &amp; Troubleshooting</div>
+      <ul class="checklist">
+        <li>Ollama is running on :11434</li>
+        <li>nomic-embed-text is installed</li>
+        <li>llama3.2 is installed</li>
+        <li>VectorLab reports Full Mode</li>
+        <li>Document insertion works</li>
+        <li>Answers use retrieved context only</li>
+      </ul>
+      <div class="step-desc">
+        <strong>Troubleshooting:</strong> If Ollama shows offline, run <code>ollama serve</code> in a terminal, verify models with <code>ollama list</code>, and ensure port <code>11434</code> is not blocked by a local firewall. Switching between Demo and Full Mode requires restarting the server with <code>--demo</code> or <code>--full</code>.
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="tip"></div>
 
 <script>
 // 
 //  CONSTANTS
 // 
-const API  = 'http://localhost:8080';
+const API  = window.location.protocol.startsWith('http') ? window.location.origin : 'http://localhost:8080';
 const DIMS = 16;
-const COL  = { cs:'#00d9ff', math:'#b388ff', food:'#ffb74d', sports:'#69f0ae', doc:'#a6e3a1', default:'#90a4ae' };
+const COL  = { cs:'#00d9ff', math:'#d7a2ff', food:'#f2c078', sports:'#69f0ae', science:'#f472b6', tech:'#38bdf8', doc:'#a6e3a1', default:'#90a4ae' };
 const DIM_COL = ['#00d9ff','#00d9ff','#00d9ff','#00d9ff','#b388ff','#b388ff','#b388ff','#b388ff',
                  '#ffb74d','#ffb74d','#ffb74d','#ffb74d','#69f0ae','#69f0ae','#69f0ae','#69f0ae'];
 
@@ -357,7 +497,7 @@ function escHtml(value) {
 //  STATE
 // 
 let allItems = [], pcaPoints = [], hitIds = new Set(), queryPt = null;
-let hoverItem = null, pulse = 0, selAlgo = 'hnsw', searchResults = [];
+let hoverItem = null, pulse = 0, selAlgo = 'hnsw', searchResults = [], isDemoMode = false, demoPresets = [];
 
 // 
 //  TABS
@@ -542,34 +682,137 @@ async function loadItems() {
 }
 
 // 
-//  DEMO SEARCH
+//  DEMO SEARCH & PRESETS
 // 
+async function loadPresets() {
+  try {
+    const r = await fetch(API + '/demo/presets');
+    demoPresets = await r.json();
+    const vs = document.getElementById('presetSelect');
+    const dl = document.getElementById('presetList');
+    const ds = document.getElementById('docPresetSelect');
+    vs.innerHTML = '<option value="">-- Select a preset query --</option>';
+    dl.innerHTML = '';
+    ds.innerHTML = '<option value="">-- Select a preset document query --</option>';
+    for (const p of demoPresets) {
+      if (p.kind === 'vector') {
+        const opt = document.createElement('option');
+        opt.value = p.query; opt.textContent = p.query + ' [' + p.category + ']';
+        vs.appendChild(opt);
+        const dopt = document.createElement('option');
+        dopt.value = p.query;
+        dl.appendChild(dopt);
+      } else if (p.kind === 'doc') {
+        const opt = document.createElement('option');
+        opt.value = p.query; opt.textContent = p.query;
+        ds.appendChild(opt);
+      }
+    }
+  } catch(_) {}
+}
+
+function onPresetSelect() {
+  const val = document.getElementById('presetSelect').value;
+  if (val) {
+    document.getElementById('qInput').value = val;
+    document.getElementById('queryHint').className = 'hint';
+    document.getElementById('queryHint').textContent = 'Using precomputed 16D vector for "' + val + '".';
+  }
+}
+
+function onDocPresetSelect() {
+  const val = document.getElementById('docPresetSelect').value;
+  if (val) {
+    document.getElementById('ragQuestion').value = val;
+  }
+}
+
+function findPresetByText(text, kind) {
+  const q = text.trim().toLowerCase();
+  return demoPresets.find(p => (!kind || p.kind === kind) && p.query.toLowerCase() === q) || null;
+}
+
+function generateRandomVec() {
+  const v = Array.from({length: DIMS}, () => (0.05 + Math.random() * 0.90).toFixed(2));
+  document.getElementById('customVecInput').value = v.join(', ');
+}
+
+function parseCustomVec() {
+  const raw = document.getElementById('customVecInput').value.trim();
+  if (!raw) return null;
+  const nums = raw.split(',').map(s => parseFloat(s.trim())).filter(n => !Number.isNaN(n));
+  return nums.length === DIMS ? nums : null;
+}
+
+async function executeVectorSearch(emb, label) {
+  const k = parseInt(document.getElementById('kSlider').value);
+  const metric = document.getElementById('metric').value;
+  const url = `${API}/search?v=${emb.join(',')}&k=${k}&metric=${metric}&algo=${selAlgo}`;
+  try {
+    const r = await fetch(url), data = await r.json();
+    searchResults = data.results || []; hitIds = new Set(searchResults.map(r => r.id));
+    const us = data.latencyUs || 0;
+    document.getElementById('latBig').textContent = us < 1000 ? us + ' us' : (us / 1000).toFixed(2) + ' ms';
+    document.getElementById('latSub').textContent = selAlgo.toUpperCase() + '  /  ' + metric + '  /  k=' + k + (label ? '  /  ' + label : '');
+    if (searchResults.length > 0) {
+      let sx = 0, sy = 0, sw = 0;
+      for (let i = 0; i < Math.min(3, searchResults.length); i++) {
+        const pt = pcaPoints.find(p => p.item.id === searchResults[i].id);
+        if (pt) { const w = 1 / (i + 1); sx += pt.x * w; sy += pt.y * w; sw += w; }
+      }
+      if (sw > 0) queryPt = {x: sx / sw + (Math.random() - .5) * .015, y: sy / sw + (Math.random() - .5) * .015};
+    }
+    renderResults(searchResults); drawVecChart(emb);
+  } catch(_) { alert('Cannot reach server - is it running?'); }
+}
+
+async function searchCustomVec() {
+  const emb = parseCustomVec();
+  if (!emb) {
+    alert('Enter 16 comma-separated numbers or click RANDOM 16D first.');
+    return;
+  }
+  await executeVectorSearch(emb, 'custom 16D');
+}
+
+async function resetDemo() {
+  try {
+    await fetch(API + '/demo/reset', {method: 'POST'});
+    hitIds = new Set(); queryPt = null; searchResults = [];
+    document.getElementById('results').innerHTML = '<div style="color:var(--muted);font-size:11px">Demo dataset restored. Run a search to see results...</div>';
+    await loadItems();
+    await loadHNSW();
+    await loadDocList();
+    await checkOllamaStatus();
+  } catch(_) {}
+}
+
 function setAlgo(el) {
   document.querySelectorAll('.algo-btn').forEach(b=>b.classList.remove('on'));
   el.classList.add('on'); selAlgo=el.dataset.algo;
 }
 
 async function runSearch() {
-  const text=document.getElementById('qInput').value.trim(); if(!text)return;
-  const emb=textToEmbedding(text),k=parseInt(document.getElementById('kSlider').value);
-  const metric=document.getElementById('metric').value;
-  const url=`${API}/search?v=${emb.join(',')}&k=${k}&metric=${metric}&algo=${selAlgo}`;
-  try {
-    const r=await fetch(url), data=await r.json();
-    searchResults=data.results||[]; hitIds=new Set(searchResults.map(r=>r.id));
-    const us=data.latencyUs||0;
-    document.getElementById('latBig').textContent=us<1000?us+' us':(us/1000).toFixed(2)+' ms';
-    document.getElementById('latSub').textContent=selAlgo.toUpperCase()+'  /  '+metric+'  /  k='+k;
-    if (searchResults.length>0){
-      let sx=0,sy=0,sw=0;
-      for (let i=0;i<Math.min(3,searchResults.length);i++){
-        const pt=pcaPoints.find(p=>p.item.id===searchResults[i].id);
-        if(pt){const w=1/(i+1);sx+=pt.x*w;sy+=pt.y*w;sw+=w;}
-      }
-      if(sw>0)queryPt={x:sx/sw+(Math.random()-.5)*.015,y:sy/sw+(Math.random()-.5)*.015};
-    }
-    renderResults(searchResults); drawVecChart(emb);
-  } catch(_){alert('Cannot reach server - is it running on :8080?');}
+  const text = document.getElementById('qInput').value.trim();
+  if (!text) return;
+  const hint = document.getElementById('queryHint');
+  const preset = findPresetByText(text, 'vector') || findPresetByText(text);
+  let emb = null;
+  let label = '';
+  if (preset) {
+    emb = preset.embedding;
+    label = 'preset';
+    hint.className = 'hint';
+    hint.textContent = 'Using precomputed 16D vector for "' + preset.query + '".';
+  } else if (isDemoMode) {
+    hint.className = 'hint warn';
+    hint.textContent = 'Demo Mode uses precomputed embeddings and cannot embed arbitrary text. Please select a supported preset query above or use the Custom Vector Playground.';
+    return;
+  } else {
+    emb = textToEmbedding(text);
+    label = 'keyword 16D';
+  }
+  await executeVectorSearch(emb, label);
 }
 
 document.getElementById('qInput').addEventListener('keydown',e=>{if(e.key==='Enter')runSearch();});
@@ -607,21 +850,34 @@ function drawVecChart(emb) {
 }
 
 async function runBenchmark() {
-  const text=document.getElementById('qInput').value.trim()||'binary tree algorithm';
-  const emb=textToEmbedding(text),metric=document.getElementById('metric').value;
+  const custom = parseCustomVec();
+  const text = document.getElementById('qInput').value.trim();
+  const preset = findPresetByText(text, 'vector') || findPresetByText(text) || demoPresets.find(p => p.kind === 'vector');
+  const emb = custom || (preset ? preset.embedding : textToEmbedding(text || 'binary tree algorithm'));
+  const metric = document.getElementById('metric').value;
+  const k = parseInt(document.getElementById('kSlider').value);
   try {
-    const r=await fetch(`${API}/benchmark?v=${emb.join(',')}&k=5&metric=${metric}`);
-    const d=await r.json();
-    document.getElementById('benchSec').style.display='block';
-    const mx=Math.max(d.bruteforceUs,d.kdtreeUs,d.hnswUs,1);
-    document.getElementById('benchBars').innerHTML=[
-      {lbl:'Brute Force',us:d.bruteforceUs,col:'#f38ba8'},
-      {lbl:'KD-Tree',    us:d.kdtreeUs,    col:'#89dceb'},
-      {lbl:'HNSW',       us:d.hnswUs,      col:'#b388ff'},
-    ].map(({lbl,us,col})=>{
-      const pct=Math.max((us/mx)*100,2),disp=us<1000?us+' us':(us/1000).toFixed(2)+' ms';
-      return `<div class="brow"><div class="blabel"><span style="color:${col}">${lbl}</span><span style="color:var(--muted)">${disp}</span></div><div class="btrack"><div class="bfill" style="width:${pct}%;background:${col}"></div></div></div>`;
-    }).join('');
+    const r = await fetch(`${API}/benchmark?v=${emb.join(',')}&k=${k}&metric=${metric}`);
+    const d = await r.json();
+    document.getElementById('benchSec').style.display = 'block';
+    const mx = Math.max(d.bruteforceUs, d.kdtreeUs, d.hnswUs, 1);
+    const fmt = us => us < 1000 ? us + ' us' : (us / 1000).toFixed(2) + ' ms';
+    const kdRec = ((d.kdRecall || 0) * 100).toFixed(0) + '%';
+    const hnswRec = ((d.hnswRecall || 0) * 100).toFixed(0) + '%';
+    document.getElementById('benchBars').innerHTML = [
+      {lbl:`Brute Force (Exact)`, us:d.bruteforceUs, col:'#f38ba8'},
+      {lbl:`KD-Tree (${d.kdOverlap}/${d.k}, ${kdRec} recall)`, us:d.kdtreeUs, col:'#89dceb'},
+      {lbl:`HNSW Approx (${d.hnswOverlap}/${d.k}, ${hnswRec} recall)`, us:d.hnswUs, col:'#b388ff'},
+    ].map(({lbl,us,col}) => {
+      const pct = Math.max((us / mx) * 100, 2);
+      return `<div class="brow"><div class="blabel"><span style="color:${col}">${lbl}</span><span style="color:var(--muted)">${fmt(us)}</span></div><div class="btrack"><div class="bfill" style="width:${pct}%;background:${col}"></div></div></div>`;
+    }).join('') +
+    `<div class="bench-meta">${d.items} vectors, k=${d.k}, metric=${escHtml(d.metric)} (HNSW uses ${escHtml(d.hnswMetric || 'cosine')}). Timings are live and hardware/dataset dependent.</div>` +
+    `<div class="bench-cmp">` +
+      `<div class="bench-cmp-card"><span style="color:#f38ba8">Brute Top-3:</span> ${(d.bruteforceHits||[]).slice(0,3).map(h=>escHtml(h.metadata)).join(', ')}</div>` +
+      `<div class="bench-cmp-card"><span style="color:#89dceb">KD-Tree Top-3:</span> ${(d.kdtreeHits||[]).slice(0,3).map(h=>escHtml(h.metadata)).join(', ')}</div>` +
+      `<div class="bench-cmp-card"><span style="color:#b388ff">HNSW Top-3:</span> ${(d.hnswHits||[]).slice(0,3).map(h=>escHtml(h.metadata)).join(', ')}</div>` +
+    `</div>`;
   } catch(_) {}
 }
 
@@ -637,13 +893,25 @@ async function loadHNSW() {
 }
 
 async function addVector() {
-  const meta=document.getElementById('addMeta').value.trim(),cat=document.getElementById('addCat').value;
-  if(!meta)return;
-  const emb=textToEmbedding(meta+' '+cat);
+  const meta = document.getElementById('addMeta').value.trim();
+  const cat = document.getElementById('addCat').value;
+  if (!meta) { alert('Enter a description for the vector.'); return; }
+  let emb = parseCustomVec();
+  if (!emb) {
+    if (isDemoMode) {
+      alert('In Demo Mode, enter a 16D vector or click RANDOM 16D in the Custom Vector Playground first.');
+      return;
+    }
+    emb = textToEmbedding(meta + ' ' + cat);
+  }
   try {
-    await fetch(API+'/insert',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({metadata:meta,category:cat,embedding:emb})});
-    document.getElementById('addMeta').value='';
-    await loadItems();loadHNSW();
+    await fetch(API + '/insert', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({metadata: meta, category: cat, embedding: emb})
+    });
+    document.getElementById('addMeta').value = '';
+    await loadItems(); loadHNSW();
   } catch(_) {}
 }
 
@@ -658,27 +926,119 @@ async function deleteItem(id) {
 // 
 //  DOCUMENT MANAGEMENT
 // 
+function openFullModeModal() {
+  document.getElementById('fullModeModal').classList.add('open');
+}
+
+function closeFullModeModal() {
+  document.getElementById('fullModeModal').classList.remove('open');
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeFullModeModal();
+});
+
+function copyCode(btn) {
+  const wrap = btn.parentElement;
+  const text = wrap.firstChild ? wrap.firstChild.textContent.trim() : '';
+  if (!text) return;
+  navigator.clipboard.writeText(text).then(() => {
+    const old = btn.textContent;
+    btn.textContent = 'COPIED';
+    setTimeout(() => { btn.textContent = old; }, 1200);
+  }).catch(() => {});
+}
+
+function onModeClick(target) {
+  const banner = document.getElementById('modeBanner');
+  if (isDemoMode) {
+    if (target === 'full') {
+      openFullModeModal();
+    } else {
+      banner.textContent = 'Active: Public Demo Mode (model-free, precomputed 16D vectors).';
+    }
+  } else {
+    if (target === 'demo') {
+      banner.textContent = 'Backend is running in Full Mode. Restart server with --demo (or VECTORDB_MODE=demo) to switch.';
+    } else {
+      switchTab('docs');
+    }
+  }
+}
+
 async function checkOllamaStatus() {
   try {
-    const r=await fetch(API+'/status'), d=await r.json();
-    const badge=document.getElementById('ollamaBadge');
-    const box=document.getElementById('ollamaStatus');
-    if (d.ollamaAvailable) {
-      badge.className='badge ok'; badge.textContent='OLLAMA OK';
-      box.className='ollama-status ok';
-      box.innerHTML=`<span style="color:var(--green)">* Online</span><br>`+
-        `Embed: <span style="color:var(--accent)">${d.embedModel}</span><br>`+
-        `Generate: <span style="color:var(--accent)">${d.genModel}</span><br>`+
-        `Dims: <span style="color:var(--muted)">${d.docDims||'(first insert sets this)'}</span><br>`+
-        `Documents: <span style="color:var(--text)">${d.docCount}</span>`;
+    const r = await fetch(API + '/status'), d = await r.json();
+    isDemoMode = !!d.demoMode;
+    const banner = document.getElementById('modeBanner');
+    const btnDemo = document.getElementById('btnModeDemo');
+    const btnFull = document.getElementById('btnModeFull');
+    const box = document.getElementById('ollamaStatus');
+    const ragNotice = document.getElementById('ragModeNotice');
+    const insertBtn = document.getElementById('insertDocBtn');
+    const ragSub = document.getElementById('ragSubHint');
+    const docPreset = document.getElementById('docPresetSelect');
+    const qHint = document.getElementById('queryHint');
+
+    if (btnDemo && btnFull) {
+      btnDemo.className = 'mode-btn' + (isDemoMode ? ' on-demo' : '');
+      btnFull.className = 'mode-btn' + (!isDemoMode ? ' on-full' : '');
+    }
+
+    if (isDemoMode) {
+      banner.textContent = 'Active: Public Demo Mode (no Ollama). Click FULL AI for local setup.';
+      box.className = 'ollama-status ok';
+      box.innerHTML = `<span style="color:var(--accent2)">* Demo Mode Active</span><br>` +
+        `Engine: <span style="color:var(--accent)">Precomputed 16D Sample Corpus</span><br>` +
+        `Dims: <span style="color:var(--muted)">${d.docDims || 16}</span><br>` +
+        `Chunks: <span style="color:var(--text)">${d.docCount}</span><br>` +
+        `<span style="color:var(--muted)">Custom text embedding requires local Full Mode + Ollama.</span>`;
+      if (insertBtn) insertBtn.disabled = true;
+      if (docPreset) docPreset.style.display = '';
+      if (ragNotice) {
+        ragNotice.className = 'hint warn';
+        ragNotice.textContent = 'AI generation is disabled in the public demo. Retrieval is running using precomputed embeddings.';
+      }
+      if (ragSub) ragSub.textContent = 'Select a preset document query to inspect real HNSW retrieval.';
+      if (qHint && !document.getElementById('qInput').value.trim()) {
+        qHint.textContent = 'Select a preset query to search with its precomputed 16D embedding.';
+      }
     } else {
-      badge.className='badge err'; badge.textContent='OLLAMA OFF';
-      box.className='ollama-status err';
-      box.innerHTML=`<span style="color:var(--red)">* Offline</span><br><br>`+
-        `To enable RAG features:<br>`+
-        `<span style="color:var(--muted)">1. Install from ollama.com<br>`+
-        `2. ollama pull nomic-embed-text<br>`+
-        `3. ollama pull llama3.2</span>`;
+      const emOk = !!d.embedModelAvailable;
+      const genOk = !!d.genModelAvailable;
+      if (docPreset) docPreset.style.display = 'none';
+      if (d.ollamaAvailable) {
+        const allOk = emOk && genOk;
+        banner.textContent = allOk
+          ? 'Active: Full Mode (Ollama + models ready).'
+          : 'Active: Full Mode (Ollama online, check missing models in Documents).';
+        box.className = allOk ? 'ollama-status ok' : 'ollama-status err';
+        box.innerHTML = `<span style="color:var(--green)">* Ollama Online</span><br>` +
+          `Embed (${escHtml(d.embedModel)}): <span style="color:${emOk ? 'var(--green)' : 'var(--red)'}">${emOk ? 'ready' : 'missing (run ollama pull)'}</span><br>` +
+          `LLM (${escHtml(d.genModel)}): <span style="color:${genOk ? 'var(--green)' : 'var(--red)'}">${genOk ? 'ready' : 'missing (run ollama pull)'}</span><br>` +
+          `Dims: <span style="color:var(--muted)">${d.docDims || '(first insert sets this)'}</span><br>` +
+          `Documents: <span style="color:var(--text)">${d.docCount}</span>`;
+        if (insertBtn) insertBtn.disabled = !emOk;
+        if (ragNotice) {
+          ragNotice.className = allOk ? 'hint' : 'hint warn';
+          ragNotice.textContent = allOk ? '' : 'One or more Ollama models are missing. Pull nomic-embed-text and llama3.2 to enable full RAG.';
+        }
+        if (ragSub) ragSub.textContent = 'Ask any question grounded in your indexed documents.';
+      } else {
+        banner.textContent = 'Active: Full Mode (Ollama offline).';
+        box.className = 'ollama-status err';
+        box.innerHTML = `<span style="color:var(--red)">* Ollama Offline</span><br><br>` +
+          `To enable RAG features:<br>` +
+          `<span style="color:var(--muted)">1. Install from ollama.com<br>` +
+          `2. ollama pull nomic-embed-text<br>` +
+          `3. ollama pull llama3.2<br>` +
+          `4. Start with: ollama serve</span>`;
+        if (insertBtn) insertBtn.disabled = true;
+        if (ragNotice) {
+          ragNotice.className = 'hint warn';
+          ragNotice.textContent = 'Ollama is offline. Start ollama serve locally to ingest documents and run RAG.';
+        }
+      }
     }
   } catch(_) {}
 }
@@ -872,7 +1232,9 @@ function toggleCtx(i) {
 //  BOOT
 // 
 resize(); drawFrame();
+loadPresets();
 loadItems().then(loadHNSW);
+loadDocList();
 checkOllamaStatus();
 </script>
 </body>
